@@ -1,0 +1,5 @@
+httpx
+PyYAML
+pydantic
+pydantic-settings
+apache-airflow-providers-docker

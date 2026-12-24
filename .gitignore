@@ -1,0 +1,68 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Python development tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+simple_auth_manager_passwords.json
+
+# Airflow runtime
+airflow.db
+airflow.cfg
+airflow-webserver.pid
+airflow-scheduler.pid
+
+# Generated FHIR data
+data/**
+!data/.gitkeep
+!data/runs/
+!data/runs/.gitkeep
+
+# Logs
+logs/**
+!logs/.gitkeep
+
+# Generated reports
+reports/**
+!reports/.gitkeep
+
+# IRIS persistent storage
+infrastructure/iris/durable/
+infrastructure/iris/data/
+
+# Deployment backups
+.backups/
+*.bak
+
+# IDE
+.idea/
+.vscode/
+*.code-workspace
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.swp

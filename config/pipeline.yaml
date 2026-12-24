@@ -1,0 +1,25 @@
+pipeline:
+  name: fhir-dqa-pipeline
+  version: "0.1.0"
+storage:
+  type: filesystem
+  base_path: /data/runs
+generation:
+  population: 10
+  seed: 42
+  fhir_version: R4
+transformation:
+  connection_id: fume_api
+  concurrency: 1
+  timeout_seconds: 60
+validation:
+  mode: "off"
+  connection_id: israel_validator_api
+  concurrency: 1
+  timeout_seconds: 60
+loading:
+  connection_id: iris_fhir_api
+  strategy: transaction
+  batch_size: 100
+  concurrency: 1
+  timeout_seconds: 120

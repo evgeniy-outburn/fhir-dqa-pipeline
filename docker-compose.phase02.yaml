@@ -1,0 +1,15 @@
+services:
+  airflow-scheduler:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - synthea-output:/synthea-output
+    environment:
+      SYNTHEA_VOLUME: ${COMPOSE_PROJECT_NAME:-fhir-dqa-pipeline}_synthea-output
+  synthea:
+    image: fhir-dqa-synthea:3.3.0
+    build:
+      context: ./infrastructure/synthea
+    profiles: [generation]
+volumes:
+  synthea-output:
+    name: ${COMPOSE_PROJECT_NAME:-fhir-dqa-pipeline}_synthea-output

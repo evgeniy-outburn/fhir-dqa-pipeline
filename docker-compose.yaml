@@ -2,84 +2,130 @@ x-airflow: &airflow
   build:
     context: .
     dockerfile: infrastructure/airflow/Dockerfile
+
   image: fhir-dqa-airflow:3.1.5
+
   user: "${AIRFLOW_UID:-50000}:0"
+
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-change-me}@postgres/${POSTGRES_DB:-airflow}
-    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
     AIRFLOW__CORE__AUTH_MANAGER: airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager
-    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: 'admin:admin'
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/logs/simple_auth_manager_passwords.json
+
     AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Run phase01 deploy first}
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Run phase01 deploy first}
+
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
-    AIRFLOW__CORE__PARALLELISM: '4'
-    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: '2'
-    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "2"
+
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+
     PYTHONPATH: /opt/airflow/project/src
+
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - ./src:/opt/airflow/project/src:ro
     - ./config:/opt/airflow/project/config:ro
+    - ./infrastructure/airflow/init.sh:/opt/airflow/project/infrastructure/airflow/init.sh:ro
     - ./data:/data
     - ./logs:/opt/airflow/logs
+
   depends_on:
     postgres:
       condition: service_healthy
     airflow-init:
       condition: service_completed_successfully
+
   restart: unless-stopped
+
 services:
+  # PostgreSQL metadata database
   postgres:
     image: postgres:16
+
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
       POSTGRES_DB: ${POSTGRES_DB:-airflow}
+
     volumes:
       - postgres-data:/var/lib/postgresql/data
+
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      test:
+        [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 5s
       retries: 20
+
     restart: unless-stopped
+
+  # Airflow initialization
   airflow-init:
     <<: *airflow
+
     depends_on:
       postgres:
         condition: service_healthy
-    restart: 'no'
-    command: [db, migrate]
+
+    command:
+      - bash
+      - /opt/airflow/project/infrastructure/airflow/init.sh
+
+    restart: "no"
+
+  # Airflow API server and Web UI
   airflow-api-server:
     <<: *airflow
+
     command: api-server
+
     ports:
-      - '127.0.0.1:${AIRFLOW_PORT:-8080}:8080'
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+
     healthcheck:
       test: [CMD, curl, --fail, http://localhost:8080/api/v2/monitor/health]
       interval: 15s
       timeout: 10s
       retries: 20
       start_period: 30s
+
+  # Airflow scheduler
   airflow-scheduler:
     <<: *airflow
+
     command: scheduler
+
     healthcheck:
       test: [CMD, curl, --fail, http://localhost:8974/health]
       interval: 15s
       timeout: 10s
       retries: 20
       start_period: 30s
+
+  # Airflow DAG processor
   airflow-dag-processor:
     <<: *airflow
+
     command: dag-processor
+
     healthcheck:
-      test: [CMD-SHELL, 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      test:
+        [
+          CMD-SHELL,
+          'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"',
+        ]
       interval: 30s
       timeout: 20s
       retries: 10
       start_period: 30s
+
 volumes:
   postgres-data:

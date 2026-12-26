@@ -12,5 +12,15 @@
     "host": "host.docker.internal",
     "schema": "http",
     "port": 8085
+  },
+  "iris_fhir_api": {
+    "conn_type": "http",
+    "description": "InterSystems IRIS FHIR Repository",
+    "host": "iris",
+    "schema": "http",
+    "port": 52773,
+    "extra": {
+      "base_path": "/fhir/r4"
+    }
   }
 }

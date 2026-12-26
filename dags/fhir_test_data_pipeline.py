@@ -511,6 +511,91 @@ def pipeline():
             "skipped_count": manifest.skipped_count,
         }
 
+
+    @task(
+        task_id="load_patients",
+        retries=0,
+        multiple_outputs=False,
+    )
+    def load(validation_result: dict) -> dict:
+
+        from pathlib import Path
+
+        import yaml
+        from airflow.sdk import Connection
+
+        from fhir_dqa_pipeline.clients.iris import (
+            IrisFhirClient,
+        )
+        from fhir_dqa_pipeline.core.storage import (
+            RunStorage,
+            Stage,
+        )
+        from fhir_dqa_pipeline.tasks.load_patients import (
+            load_patients,
+        )
+
+        config_path = Path(
+            "/opt/airflow/project/config/pipeline.yaml"
+        )
+
+        config = yaml.safe_load(
+            config_path.read_text(encoding="utf-8")
+        )
+
+        loading_config = config["loading"]
+
+        connection = Connection.get(
+            loading_config["connection_id"]
+        )
+
+        if not connection.login or not connection.password:
+            raise ValueError(
+                "IRIS connection credentials are missing"
+            )
+
+        base_path = connection.extra_dejson["base_path"]
+
+        base_url = (
+            f"{connection.schema}://"
+            f"{connection.host}:"
+            f"{connection.port}"
+            f"{base_path}"
+        )
+
+        run_key = validation_result["run_key"]
+
+        storage = RunStorage(
+            base_path=config["storage"]["base_path"],
+            run_key=run_key,
+        )
+
+        with IrisFhirClient(
+            base_url=base_url,
+            username=connection.login,
+            password=connection.password,
+            timeout=loading_config["timeout_seconds"],
+        ) as client:
+
+            manifest = load_patients(
+                storage=storage,
+                client=client,
+            )
+
+        return {
+            "run_key": run_key,
+            "stage": Stage.LOADED.value,
+            "status": manifest.status.value,
+            "manifest_path": str(
+                storage.manifest_path(Stage.LOADED)
+            ),
+            "input_count": manifest.input_count,
+            "success_count": manifest.success_count,
+            "failure_count": manifest.failure_count,
+            "skipped_count": manifest.skipped_count,
+        }
+
+
     # ==========================================
     # DAG dependencies
     # ==========================================
@@ -521,7 +606,9 @@ def pipeline():
 
     validated = validate(transformed)
 
-    run >> generate >> raw >> transformed >> validated
+    loaded = load(validated)
+
+    run >> generate >> raw >> transformed >> validated >> loaded
 
 
 pipeline()

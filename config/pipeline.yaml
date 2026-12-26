@@ -36,8 +36,9 @@ validation:
     jitter: true
     retry_ambiguous_requests: true
 loading:
+  enabled: true
   connection_id: iris_fhir_api
-  strategy: transaction
-  batch_size: 100
-  concurrency: 1
+  strategy: put
   timeout_seconds: 120
+  concurrency: 1
+  require_validated: true

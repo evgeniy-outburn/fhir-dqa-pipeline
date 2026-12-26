@@ -39,6 +39,9 @@ x-airflow: &airflow
     # Project Python package
     PYTHONPATH: /opt/airflow/project/src
 
+    IRIS_FHIR_USERNAME: ${IRIS_FHIR_USERNAME:?IRIS username required}
+    IRIS_FHIR_PASSWORD: ${IRIS_FHIR_PASSWORD:?IRIS password required}
+
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - ./src:/opt/airflow/project/src:ro
@@ -226,11 +229,52 @@ services:
 
     restart: "no"
 
+  iris-volume-init:
+    image: ${IRIS_IMAGE:-intersystems/irishealth-community:2026.1}
+    user: root
+
+    entrypoint:
+      - /bin/bash
+      - /init/init-volume.sh
+
+    volumes:
+      - iris-data:/durable
+      - ./infrastructure/iris/init-volume.sh:/init/init-volume.sh:ro
+
+    restart: "no"
+  iris:
+    image: ${IRIS_IMAGE:-intersystems/irishealth-community:2026.1}
+    hostname: iris
+
+    restart: unless-stopped
+
+    depends_on:
+      iris-volume-init:
+        condition: service_completed_successfully
+
+    ports:
+      - "127.0.0.1:${IRIS_WEB_PORT:-52775}:52773"
+      - "127.0.0.1:${IRIS_SUPERSERVER_PORT:-1974}:1972"
+
+    environment:
+      ISC_DATA_DIRECTORY: /durable/iris
+
+    volumes:
+      - iris-data:/durable
+      - ./infrastructure/iris:/init:ro
+
+    healthcheck:
+      test: ["CMD", "python3", "/init/healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+
 # =========================================================
 # Named volumes
 # =========================================================
 
 volumes:
   postgres-data:
-
   synthea-output:
+  iris-data:

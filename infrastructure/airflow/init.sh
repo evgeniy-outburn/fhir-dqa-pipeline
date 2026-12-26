@@ -1,29 +1,44 @@
-#!/usr/bin/env bash
+
+#!/bin/bash
 
 set -euo pipefail
 
 CONNECTIONS_FILE="/opt/airflow/project/config/connections.json"
 
-echo "[INIT] Starting Airflow initialization"
+echo "[AIRFLOW INIT] Migrating database"
 
-echo "[INIT] Migrating metadata database"
 airflow db migrate
 
-echo "[INIT] Checking connections configuration"
+echo "[AIRFLOW INIT] Importing connections"
 
-if [[ ! -f "$CONNECTIONS_FILE" ]]; then
-    echo "[ERROR] Connections file not found: $CONNECTIONS_FILE"
+if [ ! -f "${CONNECTIONS_FILE}" ]; then
+    echo "Connections file not found"
     exit 1
 fi
 
-echo "[INIT] Importing connections"
+airflow connections import --overwrite "${CONNECTIONS_FILE}"
 
-airflow connections import \
-    --overwrite \
-    "$CONNECTIONS_FILE"
+echo "[AIRFLOW INIT] Configuring IRIS credentials"
 
-echo "[INIT] Registered connections"
+python - <<'PY'
+import os
 
-airflow connections list
+from airflow.models import Connection
+from airflow.utils.session import create_session
 
-echo "[INIT] Airflow initialization completed"
+with create_session() as session:
+    connection = (
+        session.query(Connection)
+        .filter(Connection.conn_id == "iris_fhir_api")
+        .one()
+    )
+
+    connection.login = os.environ["IRIS_FHIR_USERNAME"]
+    connection.password = os.environ["IRIS_FHIR_PASSWORD"]
+
+    session.flush()
+
+print("IRIS connection credentials configured")
+PY
+
+echo "[AIRFLOW INIT] Initialization completed"

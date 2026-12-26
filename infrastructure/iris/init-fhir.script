@@ -1,0 +1,7 @@
+
+SET sc = $SYSTEM.OBJ.Load("/init/DQA.FHIR.Installer.cls","ck")
+IF $SYSTEM.Status.IsError(sc) DO $SYSTEM.Status.DisplayError(sc) WRITE !,"FHIR_INIT_FAILED",! HALT
+SET sc = ##class(DQA.FHIR.Installer).Install()
+IF $SYSTEM.Status.IsError(sc) DO $SYSTEM.Status.DisplayError(sc) WRITE !,"FHIR_INIT_FAILED",! HALT
+WRITE !,"FHIR_INIT_SUCCESS",!
+HALT

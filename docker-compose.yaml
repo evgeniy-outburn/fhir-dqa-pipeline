@@ -1,3 +1,7 @@
+# =========================================================
+# Shared Airflow configuration
+# =========================================================
+
 x-airflow: &airflow
   build:
     context: .
@@ -7,32 +11,39 @@ x-airflow: &airflow
 
   user: "${AIRFLOW_UID:-50000}:0"
 
-  environment: &airflow-env
+  environment: &airflow-env # Airflow Core
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-change-me}@postgres/${POSTGRES_DB:-airflow}
-
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "2"
 
+    # PostgreSQL metadata database
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
+      postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-change-me}@postgres/${POSTGRES_DB:-airflow}
+
+    # Authentication
     AIRFLOW__CORE__AUTH_MANAGER: airflow.api_fastapi.auth.managers.simple.simple_auth_manager.SimpleAuthManager
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/logs/simple_auth_manager_passwords.json
 
+    # Security
     AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Run phase01 deploy first}
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Run phase01 deploy first}
 
+    # Airflow 3 execution API
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
 
-    AIRFLOW__CORE__PARALLELISM: "4"
-    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "2"
-
+    # Scheduler
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
 
+    # Project Python package
     PYTHONPATH: /opt/airflow/project/src
 
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - ./src:/opt/airflow/project/src:ro
     - ./config:/opt/airflow/project/config:ro
+    - ./tests:/opt/airflow/project/tests:ro
     - ./infrastructure/airflow/init.sh:/opt/airflow/project/infrastructure/airflow/init.sh:ro
     - ./data:/data
     - ./logs:/opt/airflow/logs
@@ -45,8 +56,16 @@ x-airflow: &airflow
 
   restart: unless-stopped
 
+# =========================================================
+# Services
+# =========================================================
+
 services:
-  # PostgreSQL metadata database
+  # -------------------------------------------------------
+  # PostgreSQL
+  # Airflow metadata database
+  # -------------------------------------------------------
+
   postgres:
     image: postgres:16
 
@@ -60,14 +79,19 @@ services:
 
     healthcheck:
       test:
-        [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+        - CMD-SHELL
+        - 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"'
       interval: 5s
       timeout: 5s
       retries: 20
 
     restart: unless-stopped
 
+  # -------------------------------------------------------
   # Airflow initialization
+  # Database migration and connection import
+  # -------------------------------------------------------
+
   airflow-init:
     <<: *airflow
 
@@ -81,7 +105,11 @@ services:
 
     restart: "no"
 
-  # Airflow API server and Web UI
+  # -------------------------------------------------------
+  # Airflow API Server
+  # Web UI and execution API
+  # -------------------------------------------------------
+
   airflow-api-server:
     <<: *airflow
 
@@ -91,26 +119,58 @@ services:
       - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
 
     healthcheck:
-      test: [CMD, curl, --fail, http://localhost:8080/api/v2/monitor/health]
+      test:
+        - CMD
+        - curl
+        - --fail
+        - http://localhost:8080/api/v2/monitor/health
       interval: 15s
       timeout: 10s
       retries: 20
       start_period: 30s
 
-  # Airflow scheduler
+  # -------------------------------------------------------
+  # Airflow Scheduler
+  # LocalExecutor and DockerOperator execution
+  # -------------------------------------------------------
+
   airflow-scheduler:
     <<: *airflow
 
     command: scheduler
 
+    volumes:
+      # Shared Airflow volumes
+      - ./dags:/opt/airflow/dags:ro
+      - ./src:/opt/airflow/project/src:ro
+      - ./config:/opt/airflow/project/config:ro
+      - ./tests:/opt/airflow/project/tests:ro
+      - ./infrastructure/airflow/init.sh:/opt/airflow/project/infrastructure/airflow/init.sh:ro
+      - ./data:/data
+      - ./logs:/opt/airflow/logs
+
+      # Synthea staging volume
+      - synthea-output:/synthea-output
+
+      # Docker Engine access
+      - /var/run/docker.sock:/var/run/docker.sock
+
     healthcheck:
-      test: [CMD, curl, --fail, http://localhost:8974/health]
+      test:
+        - CMD
+        - curl
+        - --fail
+        - http://localhost:8974/health
       interval: 15s
       timeout: 10s
       retries: 20
       start_period: 30s
 
-  # Airflow DAG processor
+  # -------------------------------------------------------
+  # Airflow DAG Processor
+  # DAG parsing and serialization
+  # -------------------------------------------------------
+
   airflow-dag-processor:
     <<: *airflow
 
@@ -118,14 +178,59 @@ services:
 
     healthcheck:
       test:
-        [
-          CMD-SHELL,
-          'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"',
-        ]
+        - CMD-SHELL
+        - 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"'
       interval: 30s
       timeout: 20s
       retries: 10
       start_period: 30s
 
+  # -------------------------------------------------------
+  # Synthea
+  # On-demand synthetic FHIR data generation
+  # -------------------------------------------------------
+
+  synthea:
+    build:
+      context: ./infrastructure/synthea
+      dockerfile: Dockerfile
+
+    image: fhir-dqa-synthea:3.3.0
+
+    volumes:
+      - synthea-output:/output
+
+    profiles:
+      - synthea
+
+    restart: "no"
+
+  # -------------------------------------------------------
+  # FUME Mapping Deployment
+  # Independent one-shot service
+  # -------------------------------------------------------
+
+  fume-init:
+    build:
+      context: ./infrastructure/fume
+      dockerfile: Dockerfile
+
+    image: fhir-dqa-fume-init:0.1.0
+
+    volumes:
+      - ./config:/project/config:ro
+      - ./mappings:/project/mappings:ro
+
+    profiles:
+      - fume
+
+    restart: "no"
+
+# =========================================================
+# Named volumes
+# =========================================================
+
 volumes:
   postgres-data:
+
+  synthea-output:

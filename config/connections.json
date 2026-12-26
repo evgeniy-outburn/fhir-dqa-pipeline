@@ -9,8 +9,8 @@
   "israel_validator_api": {
     "conn_type": "http",
     "description": "Israel FHIR Profile Validator",
-    "host": "VALIDATOR_HOST",
-    "schema": "https",
-    "port": 443
+    "host": "host.docker.internal",
+    "schema": "http",
+    "port": 8085
   }
 }

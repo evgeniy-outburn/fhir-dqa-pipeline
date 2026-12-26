@@ -1,0 +1,70 @@
+
+$generateIsraeliId := function() {
+        (
+            $base := $formatNumber(
+                $floor($random() * 100000000),
+                "00000000"
+            );
+
+            $digits := $split($base, "");
+
+            $sumOfDigits := $sum(
+                $map($digits, function($digit, $index) {
+                    (
+                        $weight := ($index % 2) + 1;
+                        $product := $number($digit) * $weight;
+                        $product > 9 ? $product - 9 : $product
+                    )
+                })
+            );
+
+            $checkDigit := (10 - ($sumOfDigits % 10)) % 10;
+
+            $base & $string($checkDigit)
+        )
+    };
+
+$ilId := $generateIsraeliId();
+
+
+Instance: id
+InstanceOf: il-hdp-patient
+
+* meta
+  * security[HDP]
+    * system = "http://fhir.health.gov.il/cs/il-hdp-information-buckets"
+    * code = "patientDemographics"
+    * display = "דמוגרפיה"
+
+
+* extension[hmo].valueCodeableConcept
+  * coding
+    * system = "http://fhir.health.gov.il/cs/paying-entity-moh"
+    * code = "103"
+    * display = "קופת חולים מכבי"
+
+* identifier[il-id]
+  * use = "official"
+  * system = "http://fhir.health.gov.il/identifier/il-national-id"
+  * value = $ilId
+  * type.coding
+    * system = "http://fhir.health.gov.il/cs/il-core-identifier-type"
+    * code = "strong-id"
+
+* active = active
+* name = name
+* telecom = telecom
+* gender = gender
+* birthDate = birthDate
+* deceasedBoolean = deceasedBoolean
+* deceasedDateTime = $exists(deceasedDateTime) ? $replace(deceasedDateTime, /\+00:00$/, "Z") : $undefined
+* address = address
+* maritalStatus = maritalStatus
+* multipleBirthBoolean = multipleBirthBoolean
+* multipleBirthInteger = multipleBirthInteger
+* photo = photo
+* contact = contact
+* communication = communication
+* text
+  * status = "generated"
+  * div = '<div xmlns="http://www.w3.org/1999/xhtml">Patient demographics</div>'

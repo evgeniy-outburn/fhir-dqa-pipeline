@@ -12,6 +12,15 @@ from airflow.providers.docker.operators.docker import (
 )
 from docker.types import Mount
 
+from airflow.sdk import Connection
+
+from fhir_dqa_pipeline.clients.iris import IrisFhirClient
+
+from fhir_dqa_pipeline.tasks.load_patients import (
+    LoadingConfig,
+    load_patients,
+)
+
 import os
 
 
@@ -512,46 +521,28 @@ def pipeline():
         }
 
 
-    @task(
-        task_id="load_patients",
-        retries=0,
-        multiple_outputs=False,
-    )
+    @task(task_id="load")
     def load(validation_result: dict) -> dict:
 
-        from pathlib import Path
+        run_key = validation_result["run_key"]
 
-        import yaml
-        from airflow.sdk import Connection
+        with open(
+            "/opt/airflow/project/config/pipeline.yaml",
+            encoding="utf-8",
+        ) as file:
+            pipeline_config = yaml.safe_load(file)
 
-        from fhir_dqa_pipeline.clients.iris import (
-            IrisFhirClient,
+        config = LoadingConfig.model_validate(
+            pipeline_config["loading"]
         )
-        from fhir_dqa_pipeline.core.storage import (
-            RunStorage,
-            Stage,
-        )
-        from fhir_dqa_pipeline.tasks.load_patients import (
-            load_patients,
-        )
-
-        config_path = Path(
-            "/opt/airflow/project/config/pipeline.yaml"
-        )
-
-        config = yaml.safe_load(
-            config_path.read_text(encoding="utf-8")
-        )
-
-        loading_config = config["loading"]
 
         connection = Connection.get(
-            loading_config["connection_id"]
+            config.connection_id
         )
 
         if not connection.login or not connection.password:
             raise ValueError(
-                "IRIS connection credentials are missing"
+                "IRIS FHIR credentials are missing"
             )
 
         base_path = connection.extra_dejson["base_path"]
@@ -563,10 +554,8 @@ def pipeline():
             f"{base_path}"
         )
 
-        run_key = validation_result["run_key"]
-
         storage = RunStorage(
-            base_path=config["storage"]["base_path"],
+            base_path=pipeline_config["storage"]["base_path"],
             run_key=run_key,
         )
 
@@ -574,17 +563,18 @@ def pipeline():
             base_url=base_url,
             username=connection.login,
             password=connection.password,
-            timeout=loading_config["timeout_seconds"],
+            timeout_seconds=config.timeout_seconds,
         ) as client:
 
             manifest = load_patients(
                 storage=storage,
                 client=client,
+                config=config,
             )
 
         return {
             "run_key": run_key,
-            "stage": Stage.LOADED.value,
+            "stage": manifest.stage.value,
             "status": manifest.status.value,
             "manifest_path": str(
                 storage.manifest_path(Stage.LOADED)
@@ -594,6 +584,8 @@ def pipeline():
             "failure_count": manifest.failure_count,
             "skipped_count": manifest.skipped_count,
         }
+
+   
 
 
     # ==========================================
